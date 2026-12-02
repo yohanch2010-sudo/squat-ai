@@ -269,33 +269,14 @@ $("phase").textContent = phase;
 // 6. 단계별 음성 안내
 if (phase === "하강") {
   say("천천히 내려가세요.");
-} else if (phase === "최저점") {
-  say("좋아요. 이제 천천히 올라오세요.");
-} else if (phase === "상승") {
-  say("안정적으로 올라오세요.");
-}
-  const downThreshold=kneeY-.015;
-  const isDown=hipY>downThreshold && hipY>shoulderY+(kneeY-shoulderY)*.68;
-  if(isDown){downSeen=true;phase="내려가는 중";$("phase").textContent="내려가는 중";}
-  else if(downSeen && hipY<shoulderY+(kneeY-shoulderY)*.60){
-    if(Date.now()-lastRepAt>850){reps++;lastRepAt=Date.now();$("reps").textContent=reps;}
-    downSeen=false;phase="올라오는 중";$("phase").textContent="올라옴";
-  } else {phase=downSeen?"최저점 부근":"준비";$("phase").textContent=phase;}
-
-  const now=Date.now();
-  if(now-lastFeedbackAt>1800){
-    lastFeedbackAt=now;
-    if(align<65) say("무릎이 안쪽으로 모이는지 확인해 보세요. 무릎을 발끝 방향으로 편안하게 유지해 보세요.");
-    else if(depth<35 && downSeen) say("가능한 범위에서 조금 더 내려가 보세요. 불편함이 있으면 깊이를 줄이세요.");
-    else if(downSeen) say("좋아요. 무릎과 발끝 방향을 유지하며 천천히 올라오세요.");
-    else say("좋아요. 몸의 균형을 유지하며 다음 동작을 준비하세요.");
-  }
+} else 
 }
 function loop(){
   if(!running)return;
   if(video.currentTime!==lastVideoTime && landmarker){
     lastVideoTime=video.currentTime;
     const result=landmarker.detectForVideo(video,performance.now());
+    console.log("관절 인식 결과:", result.landmarks?.length);
     if(result.landmarks?.length){const lm=result.landmarks[0];drawPose(lm);analyze(lm);}
     else{$("poseState").textContent="화면 안에 전신이 보이도록 해주세요";ctx.clearRect(0,0,canvas.width,canvas.height);}
   }
@@ -310,7 +291,7 @@ function updateHistory(){
 }
 $("startBtn").addEventListener("click",start);
 $("stopBtn").addEventListener("click",stop);
-$("resetBtn").addEventListener("click",()=>{reps=0;phase="대기";downSeen=false;alignmentSamples=0;bestAlignment=0;depthSamples=0;$("reps").textContent="0";$("phase").textContent="대기";$("alignment").textContent="--";$("depth").textContent="--";say("운동 기록을 초기화했습니다.",true);updateHistory();});
+$("resetBtn").addEventListener("click",()=>{reps=0;phase="대기";alignmentSamples=0;bestAlignment=0;depthSamples=0;$("reps").textContent="0";$("phase").textContent="대기";$("alignment").textContent="--";$("depth").textContent="--";say("운동 기록을 초기화했습니다.",true);updateHistory();});
 $("voiceBtn").addEventListener("click",()=>{voiceOn=!voiceOn;$("voiceBtn").textContent=voiceOn?"음성 안내 켜짐":"음성 안내 꺼짐";if(!voiceOn)speechSynthesis.cancel();else say("음성 안내를 켰습니다.",true);});
 window.addEventListener("beforeunload",()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
 updateHistory();
