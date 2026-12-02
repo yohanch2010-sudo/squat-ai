@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQUAT AI | 스쿼트 자세 분석</title>
+<style>
+:root{--bg:#0b1020;--panel:#141c2e;--line:#29354d;--text:#eef3ff;--muted:#9aa9c2;--green:#5fe0a0;--yellow:#ffd166;--red:#ff7185;--blue:#70b7ff}
+*{box-sizing:border-box} body{margin:0;background:radial-gradient(circle at 15% 0%,#182743 0,#0b1020 45%);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}
+main{max-width:1180px;margin:auto;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.brand{font-weight:900;letter-spacing:.12em;font-size:20px}.brand span{color:var(--green)}
+.pill{border:1px solid #315b4b;color:var(--green);padding:7px 12px;border-radius:99px;font-size:12px}
+h1{font-size:clamp(26px,4vw,42px);margin:0 0 6px}.sub{color:var(--muted);margin:0 0 22px}
+.layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.9fr);gap:18px}
+.panel{background:linear-gradient(145deg,#172238,#111827);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 14px 40px #0003}
+.video-wrap{position:relative;background:#050914;border-radius:14px;overflow:hidden;aspect-ratio:4/3}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}
+canvas{pointer-events:none}
+.overlay{position:absolute;left:12px;top:12px;background:#080d19c9;border:1px solid #ffffff22;padding:7px 10px;border-radius:9px;font-size:12px;color:#dce7fb}
+.controls{display:flex;flex-wrap:wrap;gap:9px;margin-top:13px}
+button{border:0;border-radius:11px;padding:11px 15px;font-weight:750;cursor:pointer;background:var(--green);color:#082016}
+button.secondary{background:#26344c;color:var(--text);border:1px solid #3a4964}
+button:disabled{opacity:.45;cursor:not-allowed}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric{background:#0c1424;border:1px solid var(--line);border-radius:13px;padding:13px}
+.metric small{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+.metric strong{font-size:27px;font-variant-numeric:tabular-nums}
+.metric .unit{font-size:13px;color:var(--muted);margin-left:3px}
+.feedback{margin-top:12px;border:1px solid #315b4b;background:#10291f;border-radius:13px;padding:14px;min-height:94px}
+.feedback b{display:block;color:var(--green);font-size:13px;margin-bottom:7px}
+.feedback p{margin:0;line-height:1.5}
+.status{color:var(--muted);font-size:12px;margin-top:10px;min-height:18px}
+.section-title{font-size:14px;font-weight:800;margin:0 0 12px}
+.bar-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin:12px 0 6px}
+.track{height:8px;background:#27334a;border-radius:99px;overflow:hidden}.fill{height:100%;width:0;background:var(--green);transition:width .2s}
+.tip{font-size:12px;color:var(--muted);line-height:1.55;margin-top:16px}
+.history{margin-top:18px}.history table{width:100%;border-collapse:collapse;font-size:13px}.history td,.history th{padding:9px 5px;border-bottom:1px solid var(--line);text-align:left}.history th{color:var(--muted);font-weight:600}
+@media(max-width:800px){main{padding:14px}.layout{grid-template-columns:1fr}header{align-items:flex-start}.pill{white-space:nowrap}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">SQUAT <span>AI</span></div><div class="pill" id="liveBadge">● 카메라 대기</div></header>
+<h1>AI SQUAT ANALYZER</h1>
+<p class="sub">정면 카메라 기반 실시간 자세 인식 및 자율 교정 프로토타입</p>
+
+<div class="layout">
+<section class="panel">
+  <div class="video-wrap">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="overlay" id="poseState">신체 인식 대기 중</div>
+  </div>
+  <div class="controls">
+    <button id="startBtn">카메라 시작</button>
+    <button id="stopBtn" class="secondary" disabled>카메라 종료</button>
+    <button id="resetBtn" class="secondary">기록 초기화</button>
+    <button id="voiceBtn" class="secondary">음성 안내 켜짐</button>
+  </div>
+  <div class="status" id="status">시작을 누르고 카메라 권한을 허용해 주세요.</div>
+  <p class="tip">사용 팁: 전신이 화면에 들어오도록 카메라와 거리를 두고, 밝은 장소에서 몸 전체가 가려지지 않게 서세요. 안전하고 편안한 범위에서 움직이세요.</p>
+</section>
+
+<aside class="panel">
+  <h2 class="section-title">실시간 분석</h2>
+  <div class="metrics">
+    <div class="metric"><small>반복 횟수</small><strong id="reps">0</strong><span class="unit">회</span></div>
+    <div class="metric"><small>현재 단계</small><strong id="phase" style="font-size:20px">대기</strong></div>
+    <div class="metric"><small>좌우 무릎 정렬</small><strong id="alignment">--</strong><span class="unit">점</span></div>
+    <div class="metric"><small>스쿼트 깊이 추정</small><strong id="depth">--</strong><span class="unit">%</span></div>
+  </div>
+  <div class="feedback">
+    <b>AI 자세 피드백</b>
+    <p id="feedback">카메라를 시작하면 신체 관절을 인식하고 안내를 시작합니다.</p>
+  </div>
+  <h2 class="section-title" style="margin-top:18px">자세 지표</h2>
+  <div class="bar-row"><span>좌우 무릎 정렬</span><strong id="alignText">측정 대기</strong></div><div class="track"><div class="fill" id="alignBar"></div></div>
+  <div class="bar-row"><span>동작 인식 신뢰도</span><strong id="confidenceText">--</strong></div><div class="track"><div class="fill" id="confidenceBar"></div></div>
+  <div class="tip">정면 영상에서는 무릎이 안쪽으로 모이는 경향과 좌우 균형을 중심으로 분석합니다. 무릎 굽힘 각도와 상체 기울기는 정면 영상만으로 정확하게 측정할 수 없어 이 버전에서는 점수화하지 않습니다.</div>
+</aside>
+</div>
+
+<section class="panel history">
+<h2 class="section-title">이번 세션 기록</h2>
+<table><thead><tr><th>항목</th><th>결과</th><th>설명</th></tr></thead>
+<tbody id="historyRows"><tr><td>운동 세션</td><td>대기</td><td>카메라를 시작해 주세요.</td></tr></tbody></table>
+</section>
+</main>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $ = id => document.getElementById(id);
+const video=$("video"), canvas=$("canvas"), ctx=canvas.getContext("2d");
+let landmarker=null, stream=null, running=false, raf=0, lastVideoTime=-1;
+let reps=0, phase="대기", voiceOn=true, lastSpoken="", lastSpeakAt=0;
+let downSeen=false, lastRepAt=0, lastFeedbackAt=0;
+let sessionStarted=null, bestAlignment=0, alignmentSamples=0, depthSamples=0;
+
+const say = (message, force=false) => {
+  $("feedback").textContent=message;
+  const now=Date.now();
+  if(voiceOn && (force || (message!==lastSpoken && now-lastSpeakAt>2600))){
+    speechSynthesis.cancel();
+    const utter=new SpeechSynthesisUtterance(message);
+    utter.lang="ko-KR"; utter.rate=1.0; utter.pitch=1.0;
+    speechSynthesis.speak(utter);
+    lastSpoken=message; lastSpeakAt=now;
+  }
+};
+const angle=(a,b,c)=>{
+  const ab=[a.x-b.x,a.y-b.y], cb=[c.x-b.x,c.y-b.y];
+  const dot=ab[0]*cb[0]+ab[1]*cb[1];
+  const mag=Math.hypot(...ab)*Math.hypot(...cb);
+  if(!mag) return 180;
+  return Math.acos(Math.max(-1,Math.min(1,dot/mag)))*180/Math.PI;
+};
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const visible=p=>p && (p.visibility===undefined || p.visibility>.55);
+const average=(a,b)=>(a+b)/2;
+
+async function initModel(){
+  $("status").textContent="자세 인식 모델을 불러오는 중...";
+  const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  landmarker=await PoseLandmarker.createFromOptions(vision,{
+    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",delegate:"GPU"},
+    runningMode:"VIDEO",numPoses:1,
+    minPoseDetectionConfidence:.55,minPosePresenceConfidence:.55,minTrackingConfidence:.55
+  });
+}
+async function start(){
+  try{
+    $("startBtn").disabled=true;
+    if(!landmarker) await initModel();
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
+    video.srcObject=stream; await video.play();
+    canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+    running=true; sessionStarted=Date.now(); lastVideoTime=-1;
+    $("stopBtn").disabled=false; $("liveBadge").textContent="● 실시간 분석 중";
+    $("liveBadge").style.color="var(--green)";
+    $("status").textContent="신체 인식을 시작했습니다. 화면에 전신이 보이도록 해주세요.";
+    $("poseState").textContent="신체 인식 중";
+    loop();
+  }catch(e){
+    console.error(e);
+    $("status").textContent="카메라를 시작하지 못했습니다: "+(e.message||e);
+    $("startBtn").disabled=false;
+    say("카메라를 시작하지 못했습니다. 브라우저의 카메라 권한을 확인해 주세요.",true);
+  }
+}
+function stop(){
+  running=false; cancelAnimationFrame(raf);
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=null; video.srcObject=null; ctx.clearRect(0,0,canvas.width,canvas.height);
+  $("startBtn").disabled=false; $("stopBtn").disabled=true;
+  $("liveBadge").textContent="● 카메라 대기"; $("liveBadge").style.color="var(--muted)";
+  $("poseState").textContent="신체 인식 대기 중";
+  $("status").textContent="카메라가 종료되었습니다.";
+  updateHistory();
+}
+function drawPose(lm){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const links=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+  ctx.lineWidth=5;ctx.strokeStyle="#5fe0a0";ctx.lineCap="round";
+  for(const [a,b] of links){if(visible(lm[a])&&visible(lm[b])){ctx.beginPath();ctx.moveTo(lm[a].x*canvas.width,lm[a].y*canvas.height);ctx.lineTo(lm[b].x*canvas.width,lm[b].y*canvas.height);ctx.stroke();}}
+  for(const i of [11,12,23,24,25,26,27,28,31,32]) if(visible(lm[i])){
+    ctx.beginPath();ctx.arc(lm[i].x*canvas.width,lm[i].y*canvas.height,7,0,Math.PI*2);ctx.fillStyle="#70b7ff";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();
+  }
+}
+function analyze(lm){
+  // MediaPipe indices: shoulders 11/12, hips 23/24, knees 25/26, ankles 27/28.
+  const ids=[11,12,23,24,25,26,27,28];
+  if(!ids.every(i=>visible(lm[i]))){$("poseState").textContent="관절을 찾는 중";return;}
+  const [ls,rs,lh,rh,lk,rk,la,ra]=[11,12,23,24,25,26,27,28].map(i=>lm[i]);
+  const hipY=average(lh.y,rh.y), kneeY=average(lk.y,rk.y), shoulderY=average(ls.y,rs.y);
+  const torsoLen=Math.max(.05,kneeY-shoulderY);
+  const depth=Math.max(0,Math.min(100,Math.round(((hipY-shoulderY)/torsoLen)*100)));
+  // Front view alignment heuristic: knee center should not drift inward relative to same-side hip/ankle.
+  const leftDrift=Math.abs(lk.x-(lh.x+la.x)/2);
+  const rightDrift=Math.abs(rk.x-(rh.x+ra.x)/2);
+  const scale=Math.max(.06,dist(lh,rh));
+  const drift=(leftDrift+rightDrift)/2/scale;
+  const align=Math.max(0,Math.min(100,Math.round(100-drift*190)));
+  const confidence=Math.round(ids.reduce((s,i)=>s+(lm[i].visibility||0),0)/ids.length*100);
+  $("alignment").textContent=align; $("depth").textContent=depth;
+  $("alignText").textContent=align+"점"; $("alignBar").style.width=align+"%";
+  $("confidenceText").textContent=confidence+"%"; $("confidenceBar").style.width=confidence+"%";
+  $("poseState").textContent="신체 인식 완료";
+  alignmentSamples++;bestAlignment+=align;depthSamples+=depth;
+
+  // Rep counter uses hip vertical movement relative to shoulders/knees; threshold is a rough front-view estimate.
+  const downThreshold=kneeY-.015;
+  const isDown=hipY>downThreshold && hipY>shoulderY+(kneeY-shoulderY)*.68;
+  if(isDown){downSeen=true;phase="내려가는 중";$("phase").textContent="내려가는 중";}
+  else if(downSeen && hipY<shoulderY+(kneeY-shoulderY)*.60){
+    if(Date.now()-lastRepAt>850){reps++;lastRepAt=Date.now();$("reps").textContent=reps;}
+    downSeen=false;phase="올라오는 중";$("phase").textContent="올라옴";
+  } else {phase=downSeen?"최저점 부근":"준비";$("phase").textContent=phase;}
+
+  const now=Date.now();
+  if(now-lastFeedbackAt>1800){
+    lastFeedbackAt=now;
+    if(align<65) say("무릎이 안쪽으로 모이는지 확인해 보세요. 무릎을 발끝 방향으로 편안하게 유지해 보세요.");
+    else if(depth<35 && downSeen) say("가능한 범위에서 조금 더 내려가 보세요. 불편함이 있으면 깊이를 줄이세요.");
+    else if(downSeen) say("좋아요. 무릎과 발끝 방향을 유지하며 천천히 올라오세요.");
+    else say("좋아요. 몸의 균형을 유지하며 다음 동작을 준비하세요.");
+  }
+}
+function loop(){
+  if(!running)return;
+  if(video.currentTime!==lastVideoTime && landmarker){
+    lastVideoTime=video.currentTime;
+    const result=landmarker.detectForVideo(video,performance.now());
+    if(result.landmarks?.length){const lm=result.landmarks[0];drawPose(lm);analyze(lm);}
+    else{$("poseState").textContent="화면 안에 전신이 보이도록 해주세요";ctx.clearRect(0,0,canvas.width,canvas.height);}
+  }
+  raf=requestAnimationFrame(loop);
+}
+function updateHistory(){
+  const duration=sessionStarted?Math.max(0,Math.round((Date.now()-sessionStarted)/1000)):0;
+  const avg=alignmentSamples?Math.round(bestAlignment/alignmentSamples):0;
+  $("historyRows").innerHTML=`<tr><td>반복 횟수</td><td>${reps}회</td><td>인식된 스쿼트 횟수</td></tr>
+  <tr><td>평균 정렬 점수</td><td>${alignmentSamples?avg+"점":"--"}</td><td>정면 영상 기반 참고 지표</td></tr>
+  <tr><td>세션 시간</td><td>${duration}초</td><td>카메라 실행 시간</td></tr>`;
+}
+$("startBtn").addEventListener("click",start);
+$("stopBtn").addEventListener("click",stop);
+$("resetBtn").addEventListener("click",()=>{reps=0;phase="대기";downSeen=false;alignmentSamples=0;bestAlignment=0;depthSamples=0;$("reps").textContent="0";$("phase").textContent="대기";$("alignment").textContent="--";$("depth").textContent="--";say("운동 기록을 초기화했습니다.",true);updateHistory();});
+$("voiceBtn").addEventListener("click",()=>{voiceOn=!voiceOn;$("voiceBtn").textContent=voiceOn?"음성 안내 켜짐":"음성 안내 꺼짐";if(!voiceOn)speechSynthesis.cancel();else say("음성 안내를 켰습니다.",true);});
+window.addEventListener("beforeunload",()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
+updateHistory();
+</script>
+</body>
+</html>
