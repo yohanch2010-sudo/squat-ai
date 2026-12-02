@@ -95,7 +95,18 @@ const $ = id => document.getElementById(id);
 const video=$("video"), canvas=$("canvas"), ctx=canvas.getContext("2d");
 let landmarker=null, stream=null, running=false, raf=0, lastVideoTime=-1;
 let reps=0, phase="대기", voiceOn=true, lastSpoken="", lastSpeakAt=0;
-let downSeen=false, lastRepAt=0, lastFeedbackAt=0;
+let lastRepAt = 0;
+let lastFeedbackAt = 0;
+
+// 기준 자세 보정
+let calibrationSamples = 0;
+let calibrationTotal = 0;
+let standingHipY = null;
+
+// 동작 인식 기준값
+const DESCEND_THRESHOLD = 0.055;
+const BOTTOM_THRESHOLD = 0.12;
+const RETURN_THRESHOLD = 0.045;
 let sessionStarted=null, bestAlignment=0, alignmentSamples=0, depthSamples=0;
 
 const say = (message, force=false) => {
@@ -189,7 +200,80 @@ function analyze(lm){
   $("poseState").textContent="신체 인식 완료";
   alignmentSamples++;bestAlignment+=align;depthSamples+=depth;
 
-  // Rep counter uses hip vertical movement relative to shoulders/knees; threshold is a rough front-view estimate.
+  // 1. 신체 크기를 이용한 골반 이동량 정규화
+const ankleY = average(la.y, ra.y);
+
+const bodyScale = Math.max(
+  0.25,
+  Math.abs(ankleY - shoulderY)
+);
+
+// 2. 처음 30프레임 동안 준비 자세 보정
+if (standingHipY === null) {
+  calibrationTotal += hipY;
+  calibrationSamples++;
+
+  $("phase").textContent = "자세 보정";
+
+  if (calibrationSamples >= 30) {
+    standingHipY = calibrationTotal / calibrationSamples;
+    phase = "준비";
+
+    say("준비 자세 설정이 완료되었습니다.", true);
+  }
+
+  return;
+}
+
+// 3. 골반의 이동량 계산
+const displacement =
+  (hipY - standingHipY) / bodyScale;
+
+// 4. 스쿼트 동작 단계 판별
+if (phase === "준비" &&
+    displacement > DESCEND_THRESHOLD) {
+
+  phase = "하강";
+
+} else if (phase === "하강" &&
+           displacement > BOTTOM_THRESHOLD) {
+
+  phase = "최저점";
+
+} else if (phase === "최저점" &&
+           displacement < BOTTOM_THRESHOLD - 0.025) {
+
+  phase = "상승";
+
+} else if (phase === "상승" &&
+           displacement < RETURN_THRESHOLD) {
+
+  if (Date.now() - lastRepAt > 1000) {
+    reps++;
+    lastRepAt = Date.now();
+    $("reps").textContent = reps;
+  }
+
+  phase = "준비";
+
+} else if (phase === "하강" &&
+           displacement < RETURN_THRESHOLD) {
+
+  // 충분히 내려가지 않은 동작은 횟수로 계산하지 않음
+  phase = "준비";
+}
+
+// 5. 화면에 현재 동작 표시
+$("phase").textContent = phase;
+
+// 6. 단계별 음성 안내
+if (phase === "하강") {
+  say("천천히 내려가세요.");
+} else if (phase === "최저점") {
+  say("좋아요. 이제 천천히 올라오세요.");
+} else if (phase === "상승") {
+  say("안정적으로 올라오세요.");
+}
   const downThreshold=kneeY-.015;
   const isDown=hipY>downThreshold && hipY>shoulderY+(kneeY-shoulderY)*.68;
   if(isDown){downSeen=true;phase="내려가는 중";$("phase").textContent="내려가는 중";}
